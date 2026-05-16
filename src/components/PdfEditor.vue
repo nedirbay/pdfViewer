@@ -20,49 +20,77 @@
     </div>
 
     <div class="main">
-      <div class="pages-panel">
-        <div
-          v-for="(_, i) in pageCount" :key="i"
-          :class="['page-thumb', { active: currentPage === i + 1 }]"
-          @click="goToPage(i + 1)"
-        >
-          <canvas :ref="el => { if(el) thumbRefs[i] = el }" class="thumb-canvas" />
-          <span class="thumb-num">{{ i + 1 }}</span>
+      <div class="pages-panel" :class="{ 'panel-closed': !showPagesPanel }">
+        <div class="panel-header" @click="showPagesPanel = !showPagesPanel">
+          <span>Sahypalar</span>
+          <button class="toggle-btn">{{ showPagesPanel ? '◀' : '▶' }}</button>
+        </div>
+        <div v-show="showPagesPanel" class="thumbs-container">
+          <div
+            v-for="(_, i) in pageCount" :key="i"
+            :class="['page-thumb', { active: currentPage === i + 1 }]"
+            @click="goToPage(i + 1)"
+          >
+            <canvas :ref="el => { if(el) thumbRefs[i] = el }" class="thumb-canvas" />
+            <span class="thumb-num">{{ i + 1 }}</span>
+          </div>
         </div>
       </div>
 
       <div class="canvas-area" ref="canvasArea">
         <div class="canvas-wrapper">
           <canvas ref="pdfCanvas" class="pdf-layer" />
-          <canvas ref="fabricCanvas" class="fabric-layer" />
+          <!-- <canvas v-show="!pdfDoc" ref="fabricCanvas" class="fabric-layer" /> -->
         </div>
       </div>
 
-      <div class="properties-panel">
-        <div class="panel-title">Häsiýetler</div>
-        <div v-if="selectedObject" class="props-form">
-          <label class="prop-label">Reňk</label>
-          <input type="color" :value="selectedObject.fill || '#000000'"
-                 @change="updateProp('fill', $event.target.value)" class="prop-color" />
-          <label class="prop-label">Çyzgy reňki</label>
-          <input type="color" :value="selectedObject.stroke || '#000000'"
-                 @change="updateProp('stroke', $event.target.value)" class="prop-color" />
-          <label class="prop-label">Aç-açanlyk</label>
-          <input type="range" min="0" max="1" step="0.01"
-                 :value="selectedObject.opacity ?? 1"
-                 @change="updateProp('opacity', +$event.target.value)" class="prop-range" />
-          <label class="prop-label">Çyzgy galyňlygy</label>
-          <input type="range" min="1" max="30" step="1"
-                 :value="selectedObject.strokeWidth ?? 1"
-                 @change="updateProp('strokeWidth', +$event.target.value)" class="prop-range" />
-          <template v-if="selectedObject.type === 'i-text'">
-            <label class="prop-label">Şrift ölçegi</label>
-            <input type="number" :value="selectedObject.fontSize ?? 16" min="8" max="120"
-                   @change="updateProp('fontSize', +$event.target.value)" class="prop-input" />
-          </template>
-          <button class="delete-btn" @click="deleteSelected">Poz</button>
+      <div class="properties-panel" :class="{ 'panel-closed': !showPropsPanel }">
+        <div class="panel-header" @click="showPropsPanel = !showPropsPanel">
+          <button class="toggle-btn" v-if="!showPropsPanel">◀</button>
+          <span>Gözleg</span>
+          <button class="toggle-btn" v-if="showPropsPanel">▶</button>
         </div>
-        <div v-else class="props-hint">Obýekt saýlaň</div>
+        <div v-show="showPropsPanel" class="props-content">
+          <!-- Gözleg (Search) -->
+          <div class="search-section">
+            <div class="search-input-wrapper">
+              <input type="text" v-model="searchQuery" @input="searchPdf" placeholder="Zat gözle..." class="search-input" />
+              <button v-if="searchQuery" class="clear-search-btn" @click="searchQuery = ''; searchPdf()" title="Arassala">&times;</button>
+            </div>
+            <div v-if="isSearching" class="search-status">Gözlenýär...</div>
+            <div v-else-if="searchResults.length > 0" class="search-results">
+              <div v-for="(res, idx) in searchResults" :key="idx" class="search-result-item" @click="goToPage(res.page)">
+                <div class="res-page">Sahypa {{ res.page }}</div>
+                <div class="res-snippet" v-html="res.snippet"></div>
+              </div>
+            </div>
+            <div v-else-if="searchQuery.trim().length > 0" class="search-status">Netije tapylmady.</div>
+          </div>
+
+          <!-- Häsiýetler -->
+          <div v-if="selectedObject" class="props-form">
+            <label class="prop-label">Reňk</label>
+            <input type="color" :value="selectedObject.fill || '#000000'"
+                   @change="updateProp('fill', $event.target.value)" class="prop-color" />
+            <label class="prop-label">Çyzgy reňki</label>
+            <input type="color" :value="selectedObject.stroke || '#000000'"
+                   @change="updateProp('stroke', $event.target.value)" class="prop-color" />
+            <label class="prop-label">Aç-açanlyk</label>
+            <input type="range" min="0" max="1" step="0.01"
+                   :value="selectedObject.opacity ?? 1"
+                   @change="updateProp('opacity', +$event.target.value)" class="prop-range" />
+            <label class="prop-label">Çyzgy galyňlygy</label>
+            <input type="range" min="1" max="30" step="1"
+                   :value="selectedObject.strokeWidth ?? 1"
+                   @change="updateProp('strokeWidth', +$event.target.value)" class="prop-range" />
+            <template v-if="selectedObject.type === 'i-text'">
+              <label class="prop-label">Şrift ölçegi</label>
+              <input type="number" :value="selectedObject.fontSize ?? 16" min="8" max="120"
+                     @change="updateProp('fontSize', +$event.target.value)" class="prop-input" />
+            </template>
+            <button class="delete-btn" @click="deleteSelected">Poz</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -77,16 +105,16 @@
 </template>
 
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, shallowRef, watch, computed, nextTick } from 'vue'
 import * as pdfjsLib from 'pdfjs-dist'
-import * as fabric from 'fabric'
+import { fabric } from 'fabric'
 import { PDFDocument } from 'pdf-lib'
 import { saveAs } from 'file-saver'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
 
-const pdfDoc      = ref(null)
+const pdfDoc      = shallowRef(null)
 const pdfBytes    = ref(null)
 const currentPage = ref(1)
 const pageCount   = ref(0)
@@ -97,6 +125,14 @@ const strokeWidth = ref(3)
 const selectedObject = ref(null)
 const history     = ref([])
 const historyIndex = ref(-1)
+const showPagesPanel = ref(true)
+const showPropsPanel = ref(true)
+
+// Search feature
+const searchQuery = ref('')
+const searchResults = ref([])
+const isSearching = ref(false)
+let searchTimeout = null
 
 const pdfCanvas    = ref(null)
 const fabricCanvas = ref(null)
@@ -123,6 +159,7 @@ async function loadPdf(event) {
   pdfBytes.value = buffer.slice(0)
   pdfDoc.value   = await pdfjsLib.getDocument({ data: buffer }).promise
   pageCount.value = pdfDoc.value.numPages
+  await nextTick()
   await renderPage(1)
   renderThumbs()
 }
@@ -305,18 +342,89 @@ function goToPage(num) {
   renderPage(num)
 }
 
+// PDF Text Search
+async function searchPdf() {
+  clearTimeout(searchTimeout)
+  if (!searchQuery.value.trim()) {
+    searchResults.value = []
+    isSearching.value = false
+    return
+  }
+
+  // Debounce the search to avoid blocking UI on every keystroke
+  searchTimeout = setTimeout(async () => {
+    isSearching.value = true
+    const query = searchQuery.value.trim().toLowerCase()
+    const results = []
+
+    if (!pdfDoc.value) {
+      isSearching.value = false
+      return
+    }
+
+    // Loop through all pages and extract text
+    try {
+      for (let i = 1; i <= pageCount.value; i++) {
+        const page = await pdfDoc.value.getPage(i)
+        const textContent = await page.getTextContent()
+        const strings = textContent.items.map(item => item.str)
+        const fullText = strings.join(' ')
+        const lowerText = fullText.toLowerCase()
+
+        let startIndex = 0
+        let matchIndex
+        
+        while ((matchIndex = lowerText.indexOf(query, startIndex)) !== -1) {
+          // Extract a snippet around the match
+          const snippetStart = Math.max(0, matchIndex - 30)
+          const snippetEnd = Math.min(fullText.length, matchIndex + query.length + 30)
+          let snippet = fullText.substring(snippetStart, snippetEnd)
+          
+          // Highlight the match (case-insensitive replace using regex)
+          const regex = new RegExp(`(${query})`, 'gi')
+          snippet = snippet.replace(regex, '<mark>$1</mark>')
+          
+          if (snippetStart > 0) snippet = '...' + snippet
+          if (snippetEnd < fullText.length) snippet += '...'
+
+          results.push({
+            page: i,
+            snippet: snippet
+          })
+
+          startIndex = matchIndex + query.length
+          // Limit results per page if there are too many (optional, let's just grab all for now)
+        }
+      }
+    } catch (err) {
+      console.error('Search error:', err)
+    }
+
+    searchResults.value = results
+    isSearching.value = false
+  }, 500) // 500ms debounce
+}
+
 watch(zoom, () => renderPage(currentPage.value))
 </script>
 
 <style scoped>
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 .pdf-editor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 9999;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  background: #1a1a2e;
-  color: #e0e0e0;
+  background: #f8f9fa;
+  color: #111;
   font-family: 'Segoe UI', system-ui, sans-serif;
   font-size: 13px;
   overflow: hidden;
@@ -328,8 +436,8 @@ watch(zoom, () => renderPage(currentPage.value))
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
-  background: #16213e;
-  border-bottom: 1px solid #0f3460;
+  background: #ffffff;
+  border-bottom: 1px solid #e0e0e0;
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -341,24 +449,24 @@ watch(zoom, () => renderPage(currentPage.value))
   min-width: 32px;
   height: 32px;
   padding: 0 8px;
-  background: transparent;
-  border: 1px solid #0f3460;
+  background: #f0f0f0;
+  border: 1px solid #dcdcdc;
   border-radius: 6px;
-  color: #c0c0d0;
+  color: #333;
   cursor: pointer;
   font-size: 13px;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
   white-space: nowrap;
 }
-.tb-btn:hover  { background: #0f3460; color: #fff; }
-.tb-btn.active { background: #e94560; border-color: #e94560; color: #fff; }
+.tb-btn:hover  { background: #e0e0e0; color: #000; }
+.tb-btn.active { background: #007bff; border-color: #007bff; color: #fff; }
 .tb-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .tb-btn.small  { min-width: 28px; height: 28px; font-size: 12px; }
 
 .separator {
   width: 1px;
   height: 24px;
-  background: #0f3460;
+  background: #e0e0e0;
   margin: 0 4px;
   flex-shrink: 0;
 }
@@ -367,15 +475,15 @@ watch(zoom, () => renderPage(currentPage.value))
   width: 32px;
   height: 32px;
   padding: 2px;
-  border: 1px solid #0f3460;
+  border: 1px solid #dcdcdc;
   border-radius: 6px;
-  background: #16213e;
+  background: #fff;
   cursor: pointer;
 }
 
 .range-pick {
   width: 80px;
-  accent-color: #e94560;
+  accent-color: #007bff;
 }
 
 /* ── Main layout ── */
@@ -387,18 +495,53 @@ watch(zoom, () => renderPage(currentPage.value))
 
 /* ── Pages panel ── */
 .pages-panel {
-  width: 140px;
+  width: 220px;
   flex-shrink: 0;
-  background: #16213e;
-  border-right: 1px solid #0f3460;
+  background: #ffffff;
+  border-right: 1px solid #e0e0e0;
+  display: flex;
+  flex-direction: column;
+  transition: width 0.3s ease;
+}
+.pages-panel.panel-closed {
+  width: 40px;
+}
+
+.panel-header {
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8f9fa;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  color: #333;
+  user-select: none;
+  border-bottom: 1px solid #e0e0e0;
+}
+.panel-closed .panel-header span {
+  display: none;
+}
+.toggle-btn {
+  background: none;
+  border: none;
+  color: #555;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.thumbs-container {
+  flex: 1;
   overflow-y: auto;
   padding: 8px 6px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
-.pages-panel::-webkit-scrollbar { width: 4px; }
-.pages-panel::-webkit-scrollbar-thumb { background: #0f3460; border-radius: 4px; }
+.thumbs-container::-webkit-scrollbar { width: 15px; }
+.thumbs-container::-webkit-scrollbar-track { background: #f8f9fa; }
+.thumbs-container::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
 
 .page-thumb {
   display: flex;
@@ -411,41 +554,45 @@ watch(zoom, () => renderPage(currentPage.value))
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
-.page-thumb:hover  { background: #0f3460; }
-.page-thumb.active { border-color: #e94560; background: #1a1040; }
+.page-thumb:hover  { background: #f0f0f0; }
+.page-thumb.active { border-color: #007bff; background: #e6f2ff; }
 
 .thumb-canvas {
-  max-width: 120px;
+  width: 100%;
+  max-width: 180px;
   border-radius: 4px;
   background: #fff;
   display: block;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.25);
 }
 
 .thumb-num {
   font-size: 11px;
-  color: #8888aa;
+  color: #555;
 }
-.page-thumb.active .thumb-num { color: #e94560; }
+.page-thumb.active .thumb-num { color: #007bff; font-weight: bold; }
 
 /* ── Canvas area ── */
 .canvas-area {
   flex: 1;
   overflow: auto;
-  background: #12122a;
+  background: #f0f2f5;
   display: flex;
   align-items: flex-start;
-  justify-content: flex-start;
+  justify-content: center;
   padding: 24px;
 }
 .canvas-area::-webkit-scrollbar       { width: 8px; height: 8px; }
-.canvas-area::-webkit-scrollbar-track { background: #12122a; }
-.canvas-area::-webkit-scrollbar-thumb { background: #0f3460; border-radius: 4px; }
+.canvas-area::-webkit-scrollbar-track { background: #f0f2f5; }
+.canvas-area::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
 
 .canvas-wrapper {
   position: relative;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.15);
   border-radius: 2px;
-  line-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
 }
 
 .pdf-layer,
@@ -460,30 +607,129 @@ watch(zoom, () => renderPage(currentPage.value))
 
 /* ── Properties panel ── */
 .properties-panel {
-  width: 200px;
+  width: 260px;
   flex-shrink: 0;
-  background: #16213e;
-  border-left: 1px solid #0f3460;
+  background: #ffffff;
+  border-left: 1px solid #e0e0e0;
+  display: flex;
+  flex-direction: column;
+  transition: width 0.3s ease;
+}
+.properties-panel.panel-closed {
+  width: 40px;
+}
+
+.props-content {
+  flex: 1;
   padding: 12px 10px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
 }
 
-.panel-title {
+.search-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid #e0e0e0;
+  padding-bottom: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.search-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-input {
+  width: 100%;
+  padding: 6px 28px 6px 10px;
+  border: 1px solid #dcdcdc;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+}
+.search-input:focus {
+  border-color: #007bff;
+}
+
+.clear-search-btn {
+  position: absolute;
+  right: 6px;
+  background: transparent;
+  border: none;
+  color: #999;
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+.clear-search-btn:hover {
+  color: #333;
+  background: #f0f0f0;
+}
+
+.search-status {
+  font-size: 12px;
+  color: #777;
+  text-align: center;
+}
+
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.search-results::-webkit-scrollbar { width: 15px; }
+.search-results::-webkit-scrollbar-track { background: #f8f9fa; }
+.search-results::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
+
+.search-result-item {
+  background: #f8f9fa;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.search-result-item:hover {
+  background: #e6f2ff;
+  border-color: #007bff;
+}
+
+.res-page {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #8888aa;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #0f3460;
+  color: #007bff;
+  margin-bottom: 4px;
+}
+
+.res-snippet {
+  font-size: 11px;
+  color: #555;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.res-snippet :deep(mark) {
+  background-color: rgba(255, 230, 0, 0.6);
+  color: #000;
+  padding: 0 2px;
+  border-radius: 2px;
 }
 
 .props-hint {
   font-size: 12px;
-  color: #555577;
+  color: #777;
   text-align: center;
   margin-top: 24px;
 }
@@ -496,48 +742,48 @@ watch(zoom, () => renderPage(currentPage.value))
 
 .prop-label {
   font-size: 11px;
-  color: #8888aa;
+  color: #555;
   margin-top: 4px;
 }
 
 .prop-color {
   width: 100%;
   height: 30px;
-  border: 1px solid #0f3460;
+  border: 1px solid #dcdcdc;
   border-radius: 6px;
-  background: #12122a;
+  background: #fff;
   padding: 2px;
   cursor: pointer;
 }
 
 .prop-range {
   width: 100%;
-  accent-color: #e94560;
+  accent-color: #007bff;
 }
 
 .prop-input {
   width: 100%;
   padding: 4px 8px;
-  background: #12122a;
-  border: 1px solid #0f3460;
+  background: #fff;
+  border: 1px solid #dcdcdc;
   border-radius: 6px;
-  color: #e0e0e0;
+  color: #111;
   font-size: 13px;
 }
-.prop-input:focus { outline: none; border-color: #e94560; }
+.prop-input:focus { outline: none; border-color: #007bff; }
 
 .delete-btn {
   margin-top: 8px;
   padding: 6px;
   background: transparent;
-  border: 1px solid #e94560;
+  border: 1px solid #dc3545;
   border-radius: 6px;
-  color: #e94560;
+  color: #dc3545;
   cursor: pointer;
   font-size: 12px;
   transition: background 0.15s;
 }
-.delete-btn:hover { background: #e94560; color: #fff; }
+.delete-btn:hover { background: #dc3545; color: #fff; }
 
 /* ── Status bar ── */
 .statusbar {
@@ -545,10 +791,10 @@ watch(zoom, () => renderPage(currentPage.value))
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  background: #16213e;
-  border-top: 1px solid #0f3460;
+  background: #ffffff;
+  border-top: 1px solid #e0e0e0;
   font-size: 12px;
-  color: #8888aa;
+  color: #555;
   flex-shrink: 0;
 }
 
